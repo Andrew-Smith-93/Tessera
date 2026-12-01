@@ -86,7 +86,9 @@ export class RuntimeSimulator {
     let committedSnapOperations = 0;
 
     const recordAndApplyTransaction = (tx: ReconciliationTransaction | null) => {
-      if (!tx) return;
+      if (!tx) {
+        return;
+      }
 
       const serializableTx: SerializableTransaction = {
         epoch: tx.epoch,
