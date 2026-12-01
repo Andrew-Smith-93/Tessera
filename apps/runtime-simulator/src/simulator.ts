@@ -6,7 +6,7 @@ import {
   computeSnapZones,
   type RetainedScreenState,
   type RetainedWindowState,
-  type GeometryOperation
+  type ReconciliationTransaction
 } from "@movement/kwin-adapter";
 import type { Rect } from "@movement/protocol";
 import type {
@@ -85,25 +85,23 @@ export class RuntimeSimulator {
     let previewOnlyOperations = 0;
     let committedSnapOperations = 0;
 
-    // Helper to perform reconciliation and record transaction
-    const performReconciliation = () => {
-      const tx = coordinator.reconcile();
-      if (tx) {
-        const serializableTx: SerializableTransaction = {
-          epoch: tx.epoch,
-          tick: clock.now(),
-          reasons: [...tx.reasons],
-          affectedScreens: [...tx.affectedScreens],
-          operations: tx.operations.map((op: GeometryOperation) => ({
-            windowId: op.windowId,
-            targetRect: { ...op.targetRect },
-            previousRect: op.previousRect ? { ...op.previousRect } : undefined
-          })),
-          skippedWrites: tx.skippedWrites
-        };
-        transactions.push(serializableTx);
-        session.applyOperations(serializableTx.operations, clock.now(), coordinator, serializableTx.epoch);
-      }
+    const recordAndApplyTransaction = (tx: ReconciliationTransaction | null) => {
+      if (!tx) return;
+
+      const serializableTx: SerializableTransaction = {
+        epoch: tx.epoch,
+        tick: clock.now(),
+        reasons: [...tx.reasons],
+        affectedScreens: [...tx.affectedScreens],
+        operations: tx.operations.map(op => ({
+          windowId: op.windowId,
+          targetRect: { ...op.targetRect },
+          previousRect: op.previousRect ? { ...op.previousRect } : undefined
+        })),
+        skippedWrites: tx.skippedWrites
+      };
+      transactions.push(serializableTx);
+      session.applyOperations(serializableTx.operations, clock.now(), coordinator, serializableTx.epoch);
     };
 
     // 1. Initialize screens
@@ -128,7 +126,7 @@ export class RuntimeSimulator {
     }
 
     // Initial reconciliation if initial state was dirty
-    performReconciliation();
+    recordAndApplyTransaction(coordinator.reconcile());
 
     // 3. Process ordered trace events
     for (const event of fixture.events) {
@@ -371,26 +369,13 @@ export class RuntimeSimulator {
             slotIndex
           );
           if (tx && tx.operations.length > 0) {
-            const serializableTx: SerializableTransaction = {
-              epoch: tx.epoch,
-              tick: clock.now(),
-              reasons: [...tx.reasons],
-              affectedScreens: [...tx.affectedScreens],
-              operations: tx.operations.map((op: GeometryOperation) => ({
-                windowId: op.windowId,
-                targetRect: { ...op.targetRect },
-                previousRect: op.previousRect ? { ...op.previousRect } : undefined
-              })),
-              skippedWrites: tx.skippedWrites
-            };
-            transactions.push(serializableTx);
-            session.applyOperations(serializableTx.operations, clock.now(), coordinator, serializableTx.epoch);
+            recordAndApplyTransaction(tx);
           }
           break;
         }
 
         case "flush": {
-          performReconciliation();
+          recordAndApplyTransaction(coordinator.reconcile());
           break;
         }
 
@@ -407,7 +392,7 @@ export class RuntimeSimulator {
 
     // Final reconciliation pass to ensure any dirty states or queued echoes settle
     session.flushQueuedEchoes(clock.now(), coordinator);
-    performReconciliation();
+    recordAndApplyTransaction(coordinator.reconcile());
 
     // Map retained screens
     const retainedScreens: SerializableRetainedScreen[] = coordinator
