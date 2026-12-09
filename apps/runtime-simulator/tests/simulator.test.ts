@@ -711,6 +711,30 @@ describe("Phase 3 Runtime Simulator & Trace Replay", () => {
       expect(w3.classification).toBe("tiled");
     }
   });
+
+  it("records an empty reconciliation and writes only the first of two identical snaps", () => {
+    const area = { x: 0, y: 0, width: 800, height: 600 };
+    const snap = {
+      type: "snap-commit" as const,
+      windowId: "w1",
+      outputId: "S1",
+      geometry: { x: 20, y: 30, width: 300, height: 200 }
+    };
+    const result = new RuntimeSimulator().run({
+      schemaVersion: TRACE_SCHEMA_VERSION,
+      events: [
+        { type: "screen-added", screen: { outputId: "S1", geometry: area, usableArea: area } },
+        { tick: 1, type: "flush" },
+        { type: "window-discovered", window: { id: "w1", outputId: "S1" } },
+        { tick: 2, type: "flush" },
+        { tick: 3, ...snap },
+        { tick: 4, ...snap }
+      ]
+    });
+
+    expect(result.transactions.map(tx => [tx.tick, tx.operations.length])).toEqual([[1, 0], [2, 1], [3, 1]]);
+    expect(result.diagnostics.totalGeometryWrites).toBe(2);
+  });
 });
 
 
